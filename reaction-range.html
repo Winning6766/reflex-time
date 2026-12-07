@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reaction Range</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #10151d;
+      color: #eef4ff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    h1 { margin-bottom: 4px; }
+    .muted { color: #aab8ca; }
+
+    .panel {
+      background: #1a2330;
+      border: 1px solid #344255;
+      border-radius: 12px;
+      padding: 16px;
+      margin: 16px 0;
+    }
+
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 1.35rem;
+      margin-top: 3px;
+    }
+
+    button { font: inherit; }
+
+    #start {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 16px;
+      background: #71e0b2;
+      color: #10251d;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #arena {
+      position: relative;
+      height: min(52vh, 360px);
+      min-height: 250px;
+      overflow: hidden;
+      border: 2px solid #344255;
+      border-radius: 12px;
+      background:
+        linear-gradient(#ffffff08 1px, transparent 1px),
+        linear-gradient(90deg, #ffffff08 1px, transparent 1px),
+        #131c28;
+      background-size: 32px 32px;
+      user-select: none;
+    }
+
+    #message {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      text-align: center;
+      color: #aab8ca;
+      pointer-events: none;
+    }
+
+    #target {
+      position: absolute;
+      width: 54px;
+      height: 54px;
+      border: 4px solid white;
+      border-radius: 50%;
+      background: #ff657a;
+      box-shadow: 0 0 18px #ff657a99;
+      cursor: crosshair;
+      transform: translate(-50%, -50%);
+    }
+
+    #target[hidden] { display: none; }
+
+    @media (max-width: 480px) {
+      body { padding: 16px; }
+      .stats { gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Reaction Range</h1>
+  <p class="muted">Wait for the target, then tap it as quickly as you can. Ten rounds per session.</p>
+
+  <section class="panel stats" aria-live="polite">
+    <div class="stat">Round<strong id="round">0 / 10</strong></div>
+    <div class="stat">Last reaction<strong id="last">—</strong></div>
+    <div class="stat">Average<strong id="average">—</strong></div>
+    <div class="stat">Best<strong id="best">—</strong></div>
+  </section>
+
+  <p><button id="start" type="button">Start game</button></p>
+
+  <div id="arena" aria-label="Game area">
+    <div id="message">Press “Start game” when you’re ready.</div>
+    <button id="target" type="button" aria-label="Hit target" hidden></button>
+  </div>
+
+  <p id="status" class="muted" aria-live="polite">
+    Your results stay in this browser session and are not uploaded.
+  </p>
+
+  <script>
+    (() => {
+      const totalRounds = 10;
+      const arena = document.querySelector("#arena");
+      const target = document.querySelector("#target");
+      const message = document.querySelector("#message");
+      const startButton = document.querySelector("#start");
+      const status = document.querySelector("#status");
+      const roundDisplay = document.querySelector("#round");
+      const lastDisplay = document.querySelector("#last");
+      const averageDisplay = document.querySelector("#average");
+      const bestDisplay = document.querySelector("#best");
+
+      let state = "idle";
+      let round = 0;
+      let startTime = 0;
+      let results = [];
+      let timer;
+
+      function showStats(lastResult = null) {
+        roundDisplay.textContent = `${round} / ${totalRounds}`;
+        if (lastResult !== null) lastDisplay.textContent = `${lastResult} ms`;
+
+        if (results.length) {
+          const average = Math.round(results.reduce((sum, value) => sum + value, 0) / results.length);
+          averageDisplay.textContent = `${average} ms`;
+          bestDisplay.textContent = `${Math.min(...results)} ms`;
+        }
+      }
+
+      function finish(text) {
+        clearTimeout(timer);
+        state = "finished";
+        target.hidden = true;
+        message.textContent = text;
+        message.hidden = false;
+        startButton.textContent = "Play again";
+        status.textContent = "Session complete. Results were kept only in this page and were not uploaded.";
+      }
+
+      function scheduleTarget() {
+        state = "waiting";
+        target.hidden = true;
+        message.hidden = false;
+        message.textContent = "Get ready…";
+
+        timer = setTimeout(() => {
+          const bounds = arena.getBoundingClientRect();
+          const padding = 36;
+          const x = padding + Math.random() * Math.max(1, bounds.width - padding * 2);
+          const y = padding + Math.random() * Math.max(1, bounds.height - padding * 2);
+
+          target.style.left = `${x}px`;
+          target.style.top = `${y}px`;
+          message.hidden = true;
+          target.hidden = false;
+          state = "active";
+          startTime = performance.now();
+          status.textContent = "Target visible — tap it!";
+        }, 700 + Math.random() * 1800);
+      }
+
+      function begin() {
+        clearTimeout(timer);
+        round = 0;
+        results = [];
+        state = "waiting";
+        lastDisplay.textContent = "—";
+        averageDisplay.textContent = "—";
+        bestDisplay.textContent = "—";
+        startButton.textContent = "Game in progress";
+        startButton.disabled = true;
+        status.textContent = "Wait for each target before tapping.";
+        scheduleTarget();
+      }
+
+      target.addEventListener("click", () => {
+        if (state !== "active") return;
+
+        const reaction = Math.round(performance.now() - startTime);
+        results.push(reaction);
+        round += 1;
+        showStats(reaction);
+
+        if (round >= totalRounds) {
+          finish(`Finished! Your average was ${averageDisplay.textContent}.`);
+          startButton.disabled = false;
+          return;
+        }
+
+        status.textContent = "Nice! Next round…";
+        scheduleTarget();
+      });
+
+      arena.addEventListener("click", (event) => {
+        if (event.target === target) return;
+
+        if (state === "waiting") {
+          clearTimeout(timer);
+          state = "idle";
+          target.hidden = true;
+          message.hidden = false;
+          message.textContent = "Too soon! Press Start game to try again.";
+          startButton.textContent = "Start game";
+          startButton.disabled = false;
+          status.textContent = "No reaction time was recorded for that attempt.";
+        }
+      });
+
+      startButton.addEventListener("click", begin);
+    })();
+  </script>
+</body>
+</html>
